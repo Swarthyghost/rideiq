@@ -1,5 +1,5 @@
 import "server-only";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import type { PinResult } from "@/lib/firebase/bikes-admin";
@@ -7,7 +7,7 @@ import type { PinResult } from "@/lib/firebase/bikes-admin";
 export const RIDER_COOKIE_MAX_AGE = 60 * 60 * 24 * 30;
 
 export function riderCookieName(token: string): string {
-  return `ra_${token.slice(0, 12)}`;
+  return `ra_${createHash("sha256").update(token).digest("hex").slice(0, 16)}`;
 }
 
 function sign(token: string): string {

@@ -6,6 +6,7 @@ import { DemoBanner } from "@/components/DemoBanner";
 import { Navbar } from "@/components/Navbar";
 import { StatCard } from "@/components/StatCard";
 import { PendingApprovals, type PendingApproval } from "@/components/PendingApprovals";
+import { PendingWatcher } from "@/components/PendingWatcher";
 import { BikeCard } from "@/components/BikeCard";
 
 export default async function DashboardPage() {
@@ -84,6 +85,7 @@ export default async function DashboardPage() {
       <Navbar />
 
       <div className="px-4 sm:px-10 py-6 sm:py-9 pb-16 sm:pb-14 flex-1">
+        <PendingWatcher signature={pending.map((p) => `${p.bikeId}:${p.weekNumber}`).sort().join("|")} />
         <PendingApprovals items={pending} />
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4.5 mb-8 sm:mb-9">

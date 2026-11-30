@@ -2,18 +2,22 @@
 
 import { useEffect, useState } from "react";
 import { CloseIcon } from "@/components/icons";
-import type { Bike } from "@/lib/types";
+import type { Bike, RiderActivity } from "@/lib/types";
 
 export function RiderLinkModal({ bike, onClose }: { bike: Bike; onClose: () => void }) {
   const [token, setToken] = useState<string | null>(null);
   const [pin, setPin] = useState<string | null>(null);
+  const [activity, setActivity] = useState<RiderActivity | null>(null);
+  const [named, setNamed] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  function applyResult(data: { token: string; pin: string | null }) {
+  function applyResult(data: { token: string; pin: string | null; activity: RiderActivity; named: boolean }) {
     setToken(data.token);
     setPin(data.pin);
+    setActivity(data.activity);
+    setNamed(data.named);
     setCopied(false);
   }
 
@@ -25,7 +29,7 @@ export function RiderLinkModal({ bike, onClose }: { bike: Bike; onClose: () => v
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error ?? "Failed");
-    return data as { token: string; pin: string | null };
+    return data as { token: string; pin: string | null; activity: RiderActivity; named: boolean };
   }
 
   useEffect(() => {
@@ -121,6 +125,15 @@ export function RiderLinkModal({ bike, onClose }: { bike: Bike; onClose: () => v
               )}
             </div>
 
+            {activity && <ActivityBox activity={activity} />}
+
+            {!named && (
+              <div className="text-[12.5px] font-semibold text-muted bg-panel rounded-lg px-4 py-3">
+                This is an older link with no name in it. Make a new link below to get one with {bike.riderName}&apos;s
+                name. The old link stops working, so send the rider the new one.
+              </div>
+            )}
+
             <button
               onClick={() => {
                 if (window.confirm("Make a new link? The old link will stop working straight away.")) regenerate();
@@ -137,6 +150,42 @@ export function RiderLinkModal({ bike, onClose }: { bike: Bike; onClose: () => v
 
         {error && <div className="text-[13px] font-semibold text-[#a3271f]">{error}</div>}
       </div>
+    </div>
+  );
+}
+
+function when(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+/** What the rider has actually done with their link, so "never opened" and "tried but it failed" look different. */
+function ActivityBox({ activity }: { activity: RiderActivity }) {
+  const { lastUnlockAt, lastReport, lockedUntil } = activity;
+  return (
+    <div className="border border-border rounded-lg px-4 py-3 text-[13px] font-semibold flex flex-col gap-1.5">
+      <div className="text-[12px] font-bold text-muted uppercase tracking-wide">Rider activity</div>
+      <div>
+        {lastUnlockAt ? `Last opened with their PIN: ${when(lastUnlockAt)}` : "Has not opened this link with their PIN yet."}
+      </div>
+      <div>
+        {!lastReport ? (
+          "No payment report tried yet."
+        ) : lastReport.ok ? (
+          <span className="text-[#1f6b45]">
+            {lastReport.action === "cancel" ? "Took back" : "Sent"} a report
+            {lastReport.week ? ` for week ${lastReport.week}` : ""} on {when(lastReport.at)}.
+          </span>
+        ) : (
+          <span className="text-[#a3271f]">
+            Tried to {lastReport.action === "cancel" ? "take back" : "send"} a report
+            {lastReport.week ? ` for week ${lastReport.week}` : ""} on {when(lastReport.at)}, but it didn&apos;t go
+            through: {lastReport.error ?? "unknown reason"}.
+          </span>
+        )}
+      </div>
+      {lockedUntil && (
+        <div className="text-[#a3271f]">Locked after wrong PIN tries until {when(lockedUntil)}.</div>
+      )}
     </div>
   );
 }

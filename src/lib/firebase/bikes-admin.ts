@@ -1,10 +1,11 @@
 import "server-only";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
+import { TOKEN_FORMAT, newRiderToken } from "@/lib/rider-link";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
 import { generateSchedule, isPastDue, planSweep } from "@/lib/payments";
 import { toISODate } from "@/lib/format";
-import type { Bike, BikeWithPayments, NewBikeInput, OwnerProfile, Payment } from "@/lib/types";
+import type { Bike, BikeWithPayments, NewBikeInput, OwnerProfile, Payment, RiderActivity } from "@/lib/types";
 
 // Demo data lives in its own top-level collection, so it can never appear in (or be
 // reached from) the real fleet regardless of which code path is running.
@@ -224,7 +225,6 @@ export async function markPaymentPaid(
 // Rider self-service page: secret link + phone-digit PIN, no account needed.
 // ---------------------------------------------------------------------------
 
-const TOKEN_RE = /^[A-Za-z0-9_-]{20,64}$/;
 const MAX_PIN_TRIES = 5;
 const PIN_LOCK_MS = 15 * 60 * 1000;
 
@@ -234,7 +234,7 @@ export function pinFromPhone(phone: string): string | null {
 }
 
 async function bikeDocByToken(token: string) {
-  if (!TOKEN_RE.test(token)) return null;
+  if (!TOKEN_FORMAT.test(token)) return null;
   for (const demo of [false, true]) {
     const snap = await bikesCol(demo).where("riderToken", "==", token).limit(1).get();
     if (!snap.empty) return { doc: snap.docs[0], demo };
@@ -253,18 +253,33 @@ export async function ensureRiderToken(
   bikeId: string,
   demo: boolean,
   regenerate: boolean
-): Promise<{ token: string; pin: string | null }> {
+): Promise<{ token: string; pin: string | null; activity: RiderActivity }> {
   const ref = bikesCol(demo).doc(bikeId);
   const doc = await ref.get();
   if (!doc.exists) throw new Error("Bike not found");
   const data = doc.data()!;
 
   let token = data.riderToken as string | undefined;
-  if (!token || regenerate) {
-    token = randomBytes(24).toString("base64url");
-    await ref.update({ riderToken: token, riderPinFailures: 0, riderPinLockedUntil: 0 });
+  const fresh = !token || regenerate;
+  if (fresh) {
+    token = newRiderToken(String(data.riderName ?? ""));
+    // A new link starts with a clean activity record: the old link's history doesn't apply to it.
+    await ref.update({
+      riderToken: token,
+      riderPinFailures: 0,
+      riderPinLockedUntil: 0,
+      riderLastUnlockAt: null,
+      riderLastReport: null,
+    });
   }
-  return { token, pin: pinFromPhone(String(data.riderPhone ?? "")) };
+  const activity: RiderActivity = fresh
+    ? { lastUnlockAt: null, lastReport: null, lockedUntil: null }
+    : {
+        lastUnlockAt: data.riderLastUnlockAt ?? null,
+        lastReport: data.riderLastReport ?? null,
+        lockedUntil: Number(data.riderPinLockedUntil ?? 0) > Date.now() ? new Date(Number(data.riderPinLockedUntil)).toISOString() : null,
+      };
+  return { token: token!, pin: pinFromPhone(String(data.riderPhone ?? "")), activity };
 }
 
 export type PinResult =
@@ -304,6 +319,36 @@ export async function checkRiderPin(token: string, pin: string): Promise<PinResu
   }
   await found.doc.ref.update({ riderPinFailures: next });
   return { ok: false, reason: "wrong", triesLeft: MAX_PIN_TRIES - next };
+}
+
+/** Notes what a rider did with their link, so the owner can tell "never opened" from "tried and failed". Never throws. */
+export async function recordRiderActivity(token: string, patch: Record<string, unknown>): Promise<void> {
+  try {
+    const found = await bikeDocByToken(token);
+    if (found) await found.doc.ref.update(patch);
+  } catch (err) {
+    console.error("Couldn't record rider activity:", err);
+  }
+}
+
+/**
+ * Cheap check behind the dashboard's live refresh: which payments have a rider report waiting.
+ * Reads only the matching payment docs, so polling it is far lighter than reloading the dashboard.
+ */
+export async function listPendingReportKeys(demo: boolean): Promise<string[]> {
+  const bikes = await bikesCol(demo).get();
+  const keys: string[] = [];
+  await Promise.all(
+    bikes.docs
+      .filter((b) => b.data().status !== "repossessed")
+      .map(async (b) => {
+        const snap = await paymentsCol(b.id, demo).where("reportedPaidDate", "!=", null).get();
+        for (const p of snap.docs) {
+          if (p.data().status !== "paid") keys.push(`${b.id}:${p.data().weekNumber}`);
+        }
+      })
+  );
+  return keys.sort();
 }
 
 /**

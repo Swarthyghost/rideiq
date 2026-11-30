@@ -23,6 +23,7 @@ export function RiderPortal({ token, view }: { token: string; view: RiderView })
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [statementOpen, setStatementOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const attention = view.payments.filter((p) => p.canReport || p.canWithdraw);
   const percent = Math.min(100, Math.round((view.paidCount / Math.max(view.numPayments, 1)) * 100));
@@ -57,6 +58,12 @@ export function RiderPortal({ token, view }: { token: string; view: RiderView })
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Something went wrong.");
       setConfirming(null);
+      if (action === "report") {
+        const row = view.payments.find((p) => p.weekNumber === weekNumber);
+        setNotice(
+          `Sent to the owner${row ? `: Week ${weekNumber}, ${formatGHS(row.amountDue)}` : ""}. It will show as Paid once the owner confirms.`
+        );
+      }
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
@@ -135,6 +142,20 @@ export function RiderPortal({ token, view }: { token: string; view: RiderView })
 
   return (
     <div className={`flex-1 flex flex-col ${view.repossessed ? "grayscale" : ""}`}>
+      {notice && (
+        <div
+          role="status"
+          className="fixed top-0 inset-x-0 z-50 bg-[#1f6b45] text-white px-4 py-3.5 shadow-lg flex items-start justify-between gap-3"
+        >
+          <div className="text-[14px] font-bold max-w-[640px] mx-auto w-full">{notice}</div>
+          <button
+            onClick={() => setNotice(null)}
+            className="text-white/85 font-extrabold text-[13px] cursor-pointer flex-shrink-0"
+          >
+            OK
+          </button>
+        </div>
+      )}
       <nav className="bg-brand px-4 sm:px-10 py-4">
         <div className="max-w-[640px] mx-auto text-cream font-extrabold text-[17px]">RiderIQ · My payments</div>
       </nav>

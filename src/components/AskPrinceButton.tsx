@@ -9,7 +9,7 @@ import { PrinceChatPanel } from "@/components/PrinceChatPanel";
 export function AskPrinceButton() {
   const [open, setOpen] = useState(false);
   const { user } = useAuth();
-  const riderToken = usePathname().match(/^\/r\/([A-Za-z0-9_-]{20,64})/)?.[1] ?? null;
+  const riderToken = usePathname().match(/^\/r\/([A-Za-z0-9_-]{8,90})/)?.[1] ?? null;
 
   return (
     <>

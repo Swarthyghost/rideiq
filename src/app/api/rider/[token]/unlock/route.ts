@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { checkRiderPin } from "@/lib/firebase/bikes-admin";
+import { checkRiderPin, recordRiderActivity } from "@/lib/firebase/bikes-admin";
 import { RIDER_COOKIE_MAX_AGE, pinFailureResponse, riderCookieName, riderCookieValue } from "@/lib/rider-access";
 
 export async function POST(request: Request, { params }: { params: Promise<{ token: string }> }) {
@@ -9,6 +9,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
 
   const result = await checkRiderPin(token, pin);
   if (!result.ok) return pinFailureResponse(result);
+
+  await recordRiderActivity(token, { riderLastUnlockAt: new Date().toISOString() });
 
   const response = NextResponse.json({ ok: true });
   response.cookies.set(riderCookieName(token), riderCookieValue(token), {

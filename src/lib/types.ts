@@ -63,6 +63,21 @@ export interface NewBikeInput {
   capitalInvested: number | null;
 }
 
+/** What the owner can see about a rider's link: whether it was opened and what happened on the last report. */
+export interface RiderActivity {
+  /** ISO timestamp of the last successful PIN entry. */
+  lastUnlockAt: string | null;
+  lastReport: {
+    at: string;
+    week: number | null;
+    action: "report" | "cancel";
+    ok: boolean;
+    error: string | null;
+  } | null;
+  /** ISO time until which wrong-PIN tries have locked the link; null when it isn't locked right now. */
+  lockedUntil: string | null;
+}
+
 export interface OwnerProfile {
   firstName: string;
   lastName: string;
